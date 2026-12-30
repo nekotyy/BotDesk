@@ -84,19 +84,22 @@ async function checkInterface(width, height, theme) {
   await checkBottom('появление закрепа');
   await openAvatar('.chat-row .chat-avatar', 32, 50, 256);
   await closePhoto();
-  const original = await openAvatar('.thread-header .chat-avatar', 32, 40, 256);
-  const size = original.clientWidth;
+  await openAvatar('.thread-header .chat-avatar', 32, 40, 256);
+  async function checkZoom(percent) {
+    const reset = await visible('[aria-label="Сбросить масштаб"]', percent + '%');
+    const expected = Math.min(width * 0.94, height - 136) * percent / 100;
+    const img = await photo('.photo-viewer[open] img', 256);
+    await waitFor(() => Math.abs(img.getBoundingClientRect().width - expected) < 1,
+      `Масштаб ${percent}%: ожидалось ${expected}px, получено ${img.getBoundingClientRect().width}px, стиль ${img.style.width}`);
+    return { img, reset };
+  }
+  await checkZoom(100);
   (await visible('[aria-label="Приблизить"]')).click();
-  const reset = await visible('[aria-label="Сбросить масштаб"]', '125%');
-  if (original.clientWidth <= size) throw new Error('Фото не увеличилось');
-  reset.click();
-  await visible('[aria-label="Сбросить масштаб"]', '100%');
+  (await checkZoom(125)).reset.click();
   const center = { bubbles: true, cancelable: true, clientX: width / 2, clientY: height / 2 };
-  original.dispatchEvent(new MouseEvent('dblclick', center));
-  await visible('[aria-label="Сбросить масштаб"]', '200%');
-  original.dispatchEvent(new WheelEvent('wheel', { ...center, deltaY: 100 }));
-  await visible('[aria-label="Сбросить масштаб"]', '175%');
-  if (Math.abs(original.clientWidth - size * 1.75) > 1) throw new Error('Масштаб фото не совпадает с индикатором');
+  (await checkZoom(100)).img.dispatchEvent(new MouseEvent('dblclick', center));
+  (await checkZoom(200)).img.dispatchEvent(new WheelEvent('wheel', { ...center, deltaY: 100 }));
+  await checkZoom(175);
   await closePhoto();
 
   await openAvatar('#message-22 .author', 48, 40, 320);

@@ -76,8 +76,14 @@ export function PhotoViewer({ src, title, onClose }: { src: string; title: strin
   const image = useRef<HTMLImageElement>(null);
   const anchor = useRef<{ x: number; y: number; left: number; top: number }>(null);
   const drag = useRef({ x: 0, y: 0 });
-  const [ratio, setRatio] = useState(1);
+  const [fitWidth, setFitWidth] = useState<number>();
   const [zoom, setZoom] = useState(100);
+
+  function fitPhoto() {
+    const img = image.current;
+    if (!img?.naturalWidth || !img.naturalHeight) return;
+    setFitWidth(Math.min(innerWidth * 0.94, (innerHeight - 136) * img.naturalWidth / img.naturalHeight));
+  }
 
   const adjust = useCallback((step: number, cursor?: { clientX: number; clientY: number }) => {
     const box = image.current!.getBoundingClientRect();
@@ -103,8 +109,12 @@ export function PhotoViewer({ src, title, onClose }: { src: string; title: strin
       adjust(event.deltaY < 0 ? 25 : -25, event);
     }
     if (!popup.open) popup.showModal();
+    window.addEventListener('resize', fitPhoto);
     area.addEventListener('wheel', wheel, { passive: false });
-    return () => area.removeEventListener('wheel', wheel);
+    return () => {
+      window.removeEventListener('resize', fitPhoto);
+      area.removeEventListener('wheel', wheel);
+    };
   }, [adjust]);
 
   return createPortal(<dialog ref={dialog} className="photo-viewer" aria-label={title} closedby="any"
@@ -127,8 +137,8 @@ export function PhotoViewer({ src, title, onClose }: { src: string; title: strin
       <button type="button" aria-label="Закрыть фото" onClick={() => dialog.current?.close()}><X aria-hidden /></button>
     </header>
     <div ref={pane} className="photo-viewer__pane" tabIndex={0} role="region" aria-label="Прокрутка фото">
-      <img ref={image} src={src} alt={title} draggable={false} style={{ width: `calc(min(94vw, (100vh - 136px) * ${ratio}) * ${zoom / 100})` }}
-        onLoad={({ currentTarget }) => setRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
+      <img ref={image} src={src} alt={title} draggable={false} onLoad={fitPhoto}
+        style={{ width: fitWidth && fitWidth * zoom / 100 }}
         onDoubleClick={(e) => adjust(zoom === 100 ? 100 : 0, e)}
         onPointerDown={(e) => {
           if (e.button !== 0 || !pane.current) return;
