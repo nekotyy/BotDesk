@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="370" height="328" viewBox="0 0 370 328" fill="none" stroke="#477982" stroke-opacity=".115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(40 43) rotate(-12)">
+    <path d="M-19 -5 19 -16 7 17 -2 6 -9 12 -8 2Z M-8 2 19 -16 -2 6"/>
+    <path d="M-9 12 -8 2"/>
+  </g>
+  <g transform="translate(143 47) rotate(26)">
+    <circle r="16"/>
+    <path d="M-14 -7C-47 4 -14 10 14 3S26 -7 16 -7 M-6 -9l3 2M5 10l2 -3"/>
+  </g>
+  <path d="M242 28c-6 7 -12 19 3 27 9 5 17 2 21 -4 -24 0 -19 -20 -17 -24Z"/>
+  <g transform="translate(324 98) rotate(20)">
+    <path d="M-18 -14Q-18 -19 -13 -19H13Q18 -19 18 -14V4Q18 9 13 9H1L-9 17V9H-13Q-18 9 -18 4Z M-10 -9H10 M-10 -1H2"/>
+  </g>
+  <path d="M64 117q5 -27 25 -15t-8 31q-20 8 -31 -10q1 -9 14 -6Z M69 117l6 -6m1 12 9 -9"/>
+  <g transform="translate(198 117) rotate(-23)">
+    <path d="M0 -23Q16 -12 9 9H-9Q-16 -12 0 -23ZM-10 -4 -18 11 -9 8M10 -4 18 11 9 8M-5 14 0 24 5 14"/>
+    <circle cy="-7" r="4"/>
+  </g>
+  <path d="M32 203C6 191 20 173 32 183C44 166 62 185 32 203Z"/>
+  <g transform="translate(133 197) rotate(-18)">
+    <rect x="-18" y="-13" width="36" height="26" rx="6"/>
+    <circle r="8"/><path d="M-9 -13 -6 -18H5L9 -13M12 -8h1"/>
+  </g>
+  <g transform="translate(268 176) rotate(15)">
+    <path d="M0 -21 16 -7 1 17 -16 -7Z M-16 -7H16 M0 -21 1 17Q15 33 -5 28"/>
+  </g>
+  <g transform="translate(80 278) rotate(17)">
+    <path d="M-6 7V-14L14 -19V2M-6 -7 14 -12"/><ellipse cx="-11" cy="10" rx="6" ry="4"/><ellipse cx="9" cy="5" rx="6" ry="4"/>
+  </g>
+  <path d="M177 269c-16 -7 -3 -20 6 -17q8 -20 22 -5c15 -4 23 20 6 22ZM184 279h14m-9 7h15"/>
+  <g transform="translate(313 278) rotate(-14)">
+    <path d="M0 -20 7 -6 22 -4 11 6 14 21 0 13 -15 21 -11 6 -22 -4 -7 -6Z"/>
+  </g>
+  <path d="M91 33v10m-5 -5h10M256 98v12m-6 -6h12M184 177v10m-5 -5h10M343 177v12m-6 -6h12M257 300v10m-5 -5h10M24 262v8m-4 -4h8"/>
+  <path d="M322 26q6 3 5 9t7 8M127 123q9 -7 11 2t10 1M63 217q3 10 9 6t10 3M242 242q6 6 9 -3t10 0M137 280q-6 5 1 10t-1 9"/>
+  <circle cx="21" cy="93" r="3"/><circle cx="110" cy="77" r="3"/><circle cx="198" cy="31" r="3"/>
+  <circle cx="287" cy="78" r="3"/><circle cx="345" cy="228" r="4"/><circle cx="86" cy="170" r="4"/>
+  <circle cx="207" cy="214" r="3"/><circle cx="35" cy="309" r="3"/><circle cx="298" cy="219" r="3"/>
+</svg>

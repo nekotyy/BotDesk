@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
 import Store from 'electron-store';
 import { v4 as uuid } from 'uuid';
+import { chatTitle, messageText, normalizeChat, quote, removeMessage, saveMessage, sendRequest } from './messages.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_BOTS = 15;
@@ -91,6 +92,12 @@ function cleanTelegramError(description = '') {
   if (/unauthorized/i.test(description)) return 'Telegram отклонил токен. Проверьте его в BotFather.';
   if (/chat not found/i.test(description)) return 'Чат не найден или пользователь ещё не начинал диалог с ботом.';
   if (/bot was blocked/i.test(description)) return 'Пользователь заблокировал бота.';
+  if (/message (can't|cannot) be deleted/i.test(description)) return 'Telegram не разрешил удалить сообщение. Проверьте права бота и время отправки.';
+  if (/not enough rights|forbidden|CHAT_ADMIN_REQUIRED|need administrator/i.test(description)) return 'У бота нет прав на это действие в чате.';
+  if (/message is not modified/i.test(description)) return 'Текст не изменился.';
+  if (/message to .* not found|message_id_invalid/i.test(description)) return 'Telegram не нашёл сообщение в этом чате.';
+  if (/file is too big/i.test(description)) return 'Telegram не даёт боту скачать файл больше 20 МБ.';
+  if (/PHOTO_INVALID_DIMENSIONS|IMAGE_PROCESS_FAILED/i.test(description)) return 'Telegram не принял размеры или формат фото.';
   return description || 'Telegram API вернул ошибку';
 }
 
@@ -109,10 +116,11 @@ async function telegram(token, method, payload = {}, options = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const upload = payload instanceof FormData;
     const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: upload ? undefined : { 'Content-Type': 'application/json' },
+      body: upload ? payload : JSON.stringify(payload),
       signal: controller.signal,
     });
     const data = await response.json();
@@ -126,189 +134,98 @@ async function telegram(token, method, payload = {}, options = {}) {
   }
 }
 
-function chatTitle(chat) {
-  return chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') || chat.username || `ID ${chat.id}`;
+function saveHistory(state, botId) {
+  state.chatsByBot[botId]?.sort((a, b) => (b.lastMessageAt || '').localeCompare(a.lastMessageAt || ''));
+  store.set({ chatsByBot: state.chatsByBot, messagesByBot: state.messagesByBot });
 }
 
-function normalizeChat(chat, lastMessage, previous = {}) {
-  return {
-    ...previous,
-    id: String(chat.id),
-    telegramId: chat.id,
-    type: chat.type,
-    title: chatTitle(chat),
-    firstName: chat.first_name,
-    lastName: chat.last_name,
-    username: chat.username,
-    lastMessage: messagePreview(lastMessage) || previous.lastMessage || '',
-    lastMessageAt: lastMessage?.date ? new Date(lastMessage.date * 1000).toISOString() : previous.lastMessageAt,
-    unreadCount: previous.unreadCount || 0,
+function getChat(state, botId, chatId) {
+  const chat = state.chatsByBot[botId]?.find((item) => item.id === chatId);
+  if (!chat) throw new Error('Чат не найден.');
+  return chat;
+}
+
+function getMessage(state, botId, chatId, messageId) {
+  getChat(state, botId, chatId);
+  const message = state.messagesByBot[botId]?.[chatId]?.find((item) => item.telegramId === messageId);
+  if (!Number.isSafeInteger(messageId) || messageId <= 0 || !message) throw new Error('Сообщение не найдено.');
+  return message;
+}
+
+async function chatInfo(botId, chatId) {
+  const bot = getBot(botId);
+  const token = decryptToken(bot);
+  const params = { chat_id: chatId };
+  const chat = await telegram(token, 'getChat', params);
+  const info = {
+    ...normalizeChat(chat),
+    description: chat.description || chat.bio,
+    isForum: chat.is_forum,
+    pinned: quote(chat.pinned_message),
   };
-}
-
-function upsertChat(botId, nextChat) {
-  const all = store.get('chatsByBot', {});
-  const chats = all[botId] || [];
-  const index = chats.findIndex((chat) => chat.id === nextChat.id);
-  const merged = index >= 0 ? chats.map((chat, i) => (i === index ? { ...chat, ...nextChat } : chat)) : [nextChat, ...chats];
-  merged.sort((a, b) => Date.parse(b.lastMessageAt || '1970-01-01') - Date.parse(a.lastMessageAt || '1970-01-01'));
-  store.set('chatsByBot', { ...all, [botId]: merged });
-}
-
-function addMessage(botId, chatId, message) {
-  const all = store.get('messagesByBot', {});
-  const byBot = all[botId] || {};
-  const messages = byBot[chatId] || [];
-  if (message.telegramId && messages.some((item) => item.telegramId === message.telegramId)) return;
-  store.set('messagesByBot', {
-    ...all,
-    [botId]: { ...byBot, [chatId]: [...messages, message] },
-  });
-}
-
-function mediaLabel(type) {
-  const labels = {
-    photo: 'Фото',
-    sticker: 'Стикер',
-    video: 'Видео',
-    video_note: 'Кружок',
-    voice: 'Голосовое сообщение',
-  };
-  return labels[type] || 'Медиа';
-}
-
-function messagePreview(message) {
-  if (!message) return '';
-  if (message.text || message.caption) return message.text || message.caption;
-  const media = extractMessageMedia(message);
-  return media ? mediaLabel(media.type) : '';
-}
-
-function extractMessageMedia(message) {
-  const photo = message.photo?.at(-1);
-  if (photo?.file_id) {
-    return {
-      type: 'photo',
-      fileId: photo.file_id,
-      fileUniqueId: photo.file_unique_id,
-      width: photo.width,
-      height: photo.height,
-      fileSize: photo.file_size,
-    };
+  info.pinnedMessage = info.pinned?.text;
+  if (chat.type === 'private') return info;
+  const [memberCount, member, admins] = await Promise.all([
+    telegram(token, 'getChatMemberCount', params).catch(() => undefined),
+    telegram(token, 'getChatMember', { ...params, user_id: bot.telegramId }).catch(() => undefined),
+    telegram(token, 'getChatAdministrators', params).catch(() => undefined),
+  ]);
+  info.memberCount = memberCount;
+  if (member) {
+    info.botStatus = member.status;
+    info.canDeleteMessages = member.status === 'creator' || (chat.type === 'group' && member.status === 'administrator') || !!member.can_delete_messages;
+    info.canPinMessages = member.status === 'creator' || !!(chat.type === 'channel' ? member.can_edit_messages : member.can_pin_messages);
   }
-  if (message.sticker?.file_id) {
-    return {
-      type: 'sticker',
-      fileId: message.sticker.file_id,
-      fileUniqueId: message.sticker.file_unique_id,
-      width: message.sticker.width,
-      height: message.sticker.height,
-      fileSize: message.sticker.file_size,
-      emoji: message.sticker.emoji,
-      setName: message.sticker.set_name,
-      mimeType: message.sticker.is_video ? 'video/webm' : message.sticker.is_animated ? 'application/x-tgsticker' : 'image/webp',
-      isAnimated: message.sticker.is_animated,
-      isVideo: message.sticker.is_video,
-    };
-  }
-  if (message.video?.file_id) {
-    return {
-      type: 'video',
-      fileId: message.video.file_id,
-      fileUniqueId: message.video.file_unique_id,
-      width: message.video.width,
-      height: message.video.height,
-      duration: message.video.duration,
-      fileName: message.video.file_name,
-      mimeType: message.video.mime_type || 'video/mp4',
-      fileSize: message.video.file_size,
-      thumbnailFileId: message.video.thumbnail?.file_id,
-    };
-  }
-  if (message.video_note?.file_id) {
-    return {
-      type: 'video_note',
-      fileId: message.video_note.file_id,
-      fileUniqueId: message.video_note.file_unique_id,
-      width: message.video_note.length,
-      height: message.video_note.length,
-      duration: message.video_note.duration,
-      mimeType: 'video/mp4',
-      fileSize: message.video_note.file_size,
-      thumbnailFileId: message.video_note.thumbnail?.file_id,
-    };
-  }
-  if (message.voice?.file_id) {
-    return {
-      type: 'voice',
-      fileId: message.voice.file_id,
-      fileUniqueId: message.voice.file_unique_id,
-      duration: message.voice.duration,
-      mimeType: message.voice.mime_type || 'audio/ogg',
-      fileSize: message.voice.file_size,
-    };
-  }
-  return undefined;
-}
-
-function safeMediaName(botId, fileId, filePath = '', mimeType = '') {
-  const extension = path.extname(filePath).slice(1) || Object.entries(MEDIA_MIME_BY_EXT).find(([, mime]) => mime === mimeType)?.[0] || 'bin';
-  const safeId = `${botId}-${fileId}`.replace(/[^a-z0-9_-]/gi, '_').slice(0, 180);
-  return `${safeId}.${extension}`;
-}
-
-function mimeFromPath(filePath, fallback = 'application/octet-stream') {
-  const extension = path.extname(filePath).slice(1).toLowerCase();
-  return MEDIA_MIME_BY_EXT[extension] || fallback;
+  info.administrators = admins?.map(({ user, status }) => ({ id: user.id, name: chatTitle(user), username: user.username, status }));
+  return info;
 }
 
 async function profilePhotoFileId(token, userId) {
   try {
     const photos = await telegram(token, 'getUserProfilePhotos', { user_id: userId, offset: 0, limit: 1 });
-    return photos.photos?.[0]?.at(-1)?.file_id;
+    return photos.photos?.[0]?.[0]?.file_id;
   } catch {
     return undefined;
   }
 }
 
-async function telegramFileData(botId, fileId, fallbackMimeType) {
+async function telegramFileData(botId, fileId, mimeType = 'image/jpeg') {
   if (!fileId) return null;
   const token = decryptToken(getBot(botId));
-  const file = await telegram(token, 'getFile', { file_id: fileId });
   const mediaDir = path.join(app.getPath('userData'), 'media');
-  const mediaPath = path.join(mediaDir, safeMediaName(botId, fileId, file.file_path, fallbackMimeType));
-  const mimeType = fallbackMimeType || mimeFromPath(file.file_path);
-  const toPayload = (buffer, contentType = mimeType) => {
-    if (contentType === 'application/x-tgsticker') {
-      const json = gunzipSync(buffer).toString('utf8');
-      return {
-        kind: 'lottie',
-        mimeType: 'application/json',
-        json: JSON.parse(json),
-      };
+  const extension = Object.entries(MEDIA_MIME_BY_EXT).find(([, mime]) => mime === mimeType)?.[0] || 'bin';
+  const safeId = `${botId}-${fileId}`.replace(/[^a-z0-9_-]/gi, '_').slice(0, 180);
+  const mediaPath = path.join(mediaDir, `${safeId}.${extension}`);
+  const toPayload = (buffer) => {
+    if (mimeType === 'application/x-tgsticker') {
+      const json = gunzipSync(buffer, { maxOutputLength: 4 * 1024 * 1024 }).toString('utf8');
+      return { kind: 'lottie', mimeType: 'application/json', json: JSON.parse(json) };
     }
     return {
-      kind: contentType.startsWith('audio/') ? 'audio' : contentType.startsWith('video/') ? 'video' : 'image',
-      mimeType: contentType,
-      dataUrl: `data:${contentType};base64,${buffer.toString('base64')}`,
+      kind: mimeType.startsWith('audio/') ? 'audio' : mimeType.startsWith('video/') ? 'video' : 'image',
+      mimeType,
+      dataUrl: `data:${mimeType};base64,${buffer.toString('base64')}`,
     };
   };
 
   try {
-    const cached = await readFile(mediaPath);
-    return toPayload(cached);
-  } catch {
-    // Cache miss; download from Telegram and persist for the local history view.
-  }
+    return toPayload(await readFile(mediaPath));
+  } catch { /* Повреждённый или отсутствующий файл загрузим заново. */ }
 
-  const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
+  const file = await telegram(token, 'getFile', { file_id: fileId });
+  if (!file?.file_path) return null;
+  const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(60000) });
   if (!response.ok) return null;
-  const headerMimeType = response.headers.get('content-type');
-  const responseMimeType = fallbackMimeType || (headerMimeType && headerMimeType !== 'application/octet-stream' ? headerMimeType : mimeType);
   const buffer = Buffer.from(await response.arrayBuffer());
+  const payload = toPayload(buffer);
   await mkdir(mediaDir, { recursive: true });
   await writeFile(mediaPath, buffer);
-  return toPayload(buffer, responseMimeType);
+  return payload;
+}
+
+async function avatar(botId, fileId) {
+  const photo = await telegramFileData(botId, fileId, 'image/jpeg');
+  return photo?.dataUrl || null;
 }
 
 async function disableWebhookIfNeeded(token) {
@@ -390,44 +307,19 @@ async function syncBot(botId, options = {}) {
         throw error;
       }
     }
-    let maxUpdateId = offsets[botId] || 0;
-    const photoQueue = [];
-
-    for (const update of updates) {
-      maxUpdateId = Math.max(maxUpdateId, update.update_id + 1);
-      const message = extractUpdateMessage(update);
-      if (!message?.chat) continue;
-      const chatId = String(message.chat.id);
-      const existing = (store.get('chatsByBot', {})[botId] || []).find((item) => item.id === chatId);
-      const normalized = normalizeChat(message.chat, message, existing);
-      normalized.unreadCount = (existing?.unreadCount || 0) + 1;
-      upsertChat(botId, normalized);
-      const media = extractMessageMedia(message);
-      addMessage(botId, chatId, {
-        id: `${message.chat.id}:${message.message_id}`,
-        telegramId: message.message_id,
-        chatId,
-        text: message.text || message.caption || (media ? mediaLabel(media.type) : '[Медиа-сообщение]'),
-        media,
-        direction: 'incoming',
-        senderName: [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ') || message.chat.title || 'Пользователь',
-        sentAt: new Date(message.date * 1000).toISOString(),
-        status: 'sent',
-      });
-      if (message.chat.type === 'private' && !existing?.avatarFileId) {
-        photoQueue.push({ chatId, userId: message.chat.id });
+    if (!store.get('bots').some((item) => item.id === botId)) return publicState();
+    if (updates.length) {
+      const state = store.store;
+      let nextOffset = offsets[botId] || 0;
+      for (const update of updates) {
+        nextOffset = Math.max(nextOffset, update.update_id + 1);
+        const message = extractUpdateMessage(update);
+        if (!message?.chat || !message.date || !message.message_id) continue;
+        saveMessage(state, bot, message);
       }
+      saveHistory(state, botId);
+      store.set('updateOffsets', { ...state.updateOffsets, [botId]: nextOffset });
     }
-
-    await Promise.all(photoQueue.slice(0, 20).map(async ({ chatId, userId }) => {
-      const avatarFileId = await profilePhotoFileId(token, userId);
-      if (avatarFileId) {
-        const chat = (store.get('chatsByBot', {})[botId] || []).find((item) => item.id === chatId);
-        if (chat) upsertChat(botId, { ...chat, avatarFileId });
-      }
-    }));
-
-    store.set('updateOffsets', { ...store.get('updateOffsets', {}), [botId]: maxUpdateId });
     setBot(botId, { status: 'online', lastSyncAt: new Date().toISOString(), lastError: undefined });
     return publicState();
   } catch (error) {
@@ -576,23 +468,73 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     if (!/^-?\d+$/.test(userId)) throw new Error('ID должен содержать только цифры.');
     const bot = getBot(botId); const token = decryptToken(bot);
     const chat = await telegram(token, 'getChat', { chat_id: userId });
-    const normalized = normalizeChat(chat, undefined);
-    if (chat.type === 'private') normalized.avatarFileId = await profilePhotoFileId(token, chat.id);
-    upsertChat(botId, normalized);
+    const state = store.store;
+    const chats = state.chatsByBot[botId] ??= [];
+    const index = chats.findIndex((item) => item.id === String(chat.id));
+    const normalized = normalizeChat(chat, chats[index]);
+    normalized.pinned = quote(chat.pinned_message);
+    if (index >= 0) chats[index] = normalized;
+    else chats.unshift(normalized);
+    store.set('chatsByBot', state.chatsByBot);
     return { state: publicState(), chatId: normalized.id };
   });
-  ipcMain.handle('message:send', async (_event, botId, chatId, rawText) => {
-    const text = String(rawText || '').trim();
-    if (!text) throw new Error('Сообщение пустое.');
-    if (text.length > 4096) throw new Error('Telegram принимает до 4096 символов в одном сообщении.');
-    const bot = getBot(botId); const token = decryptToken(bot);
-    const result = await telegram(token, 'sendMessage', { chat_id: chatId, text });
-    addMessage(botId, String(chatId), {
-      id: `${chatId}:${result.message_id}`, telegramId: result.message_id, chatId: String(chatId), text,
-      direction: 'outgoing', senderName: bot.name, sentAt: new Date(result.date * 1000).toISOString(), status: 'sent',
+  ipcMain.handle('chat:info', (_event, botId, chatId) => chatInfo(botId, chatId));
+
+  async function send(botId, method, payload, reply) {
+    const bot = getBot(botId);
+    const result = await telegram(decryptToken(bot), method, payload, { timeoutMs: payload instanceof FormData ? 60000 : API_TIMEOUT_MS });
+    const state = store.store;
+    getChat(state, botId, String(result.chat.id));
+    saveMessage(state, bot, result, true, reply && {
+      telegramId: reply.telegramId, senderName: reply.senderName, text: reply.text.slice(0, 200),
     });
-    const current = (store.get('chatsByBot', {})[botId] || []).find((chat) => chat.id === String(chatId));
-    if (current) upsertChat(botId, { ...current, lastMessage: text, lastMessageAt: new Date(result.date * 1000).toISOString() });
+    saveHistory(state, botId);
+    return publicState();
+  }
+
+  ipcMain.handle('message:send', (_event, botId, chatId, rawText, replyId, photo, source) => {
+    const state = store.store;
+    getChat(state, botId, chatId);
+    const reply = replyId == null ? undefined : getMessage(state, botId, chatId, replyId);
+    const sticker = source && getMessage(state, botId, source.chatId, source.telegramId);
+    const { method, payload } = sendRequest(chatId, rawText, reply, photo, sticker);
+    return send(botId, method, payload, reply);
+  });
+  ipcMain.handle('message:edit', (_event, botId, chatId, messageId, rawText) => {
+    const message = getMessage(store.store, botId, chatId, messageId);
+    if (message.direction !== 'outgoing' || message.forwardedFrom || (message.media && message.media.type !== 'photo')) {
+      throw new Error('Можно изменять только свой текст или подпись к фото.');
+    }
+    const text = messageText(rawText, !!message.media);
+    return send(botId, message.media ? 'editMessageCaption' : 'editMessageText', {
+      chat_id: chatId, message_id: messageId, [message.media ? 'caption' : 'text']: text,
+    });
+  });
+  ipcMain.handle('message:forward', (_event, botId, chatId, messageId, destination) => {
+    const state = store.store;
+    getMessage(state, botId, chatId, messageId);
+    getChat(state, botId, destination);
+    return send(botId, 'forwardMessage', { chat_id: destination, from_chat_id: chatId, message_id: messageId });
+  });
+  ipcMain.handle('message:delete', async (_event, botId, chatId, messageId) => {
+    getMessage(store.store, botId, chatId, messageId);
+    await telegram(decryptToken(getBot(botId)), 'deleteMessage', { chat_id: chatId, message_id: messageId });
+    const state = store.store;
+    const chat = getChat(state, botId, chatId);
+    removeMessage(chat, state.messagesByBot[botId][chatId], messageId);
+    saveHistory(state, botId);
+    return publicState();
+  });
+  ipcMain.handle('message:pin', async (_event, botId, chatId, messageId, pin) => {
+    const message = getMessage(store.store, botId, chatId, messageId);
+    if (typeof pin !== 'boolean') throw new Error('Не указано действие.');
+    await telegram(decryptToken(getBot(botId)), pin ? 'pinChatMessage' : 'unpinChatMessage', {
+      chat_id: chatId, message_id: messageId, ...(pin && { disable_notification: true }),
+    });
+    const state = store.store;
+    const chat = getChat(state, botId, chatId);
+    chat.pinned = pin ? { telegramId: messageId, senderName: message.senderName, text: message.text.slice(0, 200) } : undefined;
+    store.set('chatsByBot', state.chatsByBot);
     return publicState();
   });
   ipcMain.handle('chat:read', (_event, botId, chatId) => {
@@ -602,14 +544,14 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     store.set('chatsByBot', { ...all, [botId]: chats });
     return publicState();
   });
-  ipcMain.handle('avatar:get', async (_event, botId, fileId) => {
-    if (!fileId) return null;
+  ipcMain.handle('avatar:get', (_event, botId, fileId) => avatar(botId, fileId));
+  ipcMain.handle('avatar:peer', async (_event, botId, peerId) => {
+    if (!Number.isSafeInteger(peerId) || !peerId) return null;
     const token = decryptToken(getBot(botId));
-    const file = await telegram(token, 'getFile', { file_id: fileId });
-    const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`);
-    if (!response.ok) return null;
-    const mime = response.headers.get('content-type') || 'image/jpeg';
-    return `data:${mime};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
+    const fileId = peerId > 0
+      ? await profilePhotoFileId(token, peerId)
+      : (await telegram(token, 'getChat', { chat_id: peerId })).photo?.small_file_id;
+    return avatar(botId, fileId);
   });
   ipcMain.handle('media:get', (_event, botId, fileId, mimeType) => telegramFileData(botId, fileId, mimeType));
 

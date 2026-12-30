@@ -15,6 +15,7 @@
     "build:web": "tsc -b && vite build",
     "build": "npm run build:web && electron-builder --win nsis portable --x64 && electron-builder --win nsis portable --ia32",
     "lint": "oxlint src",
+    "test": "node --test test/*.test.mjs",
     "typecheck": "tsc -b --pretty false"
   },
   "build": {

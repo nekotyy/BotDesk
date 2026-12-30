@@ -1,0 +1,67 @@
+.composer {
+  flex: none;
+  min-width: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding: 4px 8px;
+}
+
+.composer__row, .composer__context {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.composer button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.composer button[type=submit], .composer button:enabled:hover { color: var(--blue); }
+.composer button:enabled:active { background: var(--surface-soft); }
+.composer button:disabled { opacity: .48; cursor: default; }
+.composer :focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.composer button[type=submit] svg { width: 26px; height: 26px; }
+.composer .lucide-send-horizontal path:last-child { stroke: var(--surface); stroke-width: 1.5px; }
+
+.composer textarea {
+  field-sizing: content;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 8lh;
+  resize: none;
+  border: 0;
+  padding: 11px 6px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink);
+  caret-color: var(--blue);
+  background: transparent;
+}
+
+.composer textarea:focus-visible { outline-color: transparent; box-shadow: inset 0 -2px var(--blue); }
+.composer textarea::placeholder, .composer__count { color: var(--muted); }
+.composer__count { font-size: 12px; line-height: 44px; font-variant-numeric: tabular-nums; }
+.composer [aria-invalid=true] + .composer__count, .composer__error { color: var(--danger); }
+.composer__error { display: flex; align-items: center; justify-content: space-between; padding: 5px 0 5px 12px; font-size: 13px; }
+
+.composer__context {
+  align-items: center;
+  padding-block: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.composer__context > svg { margin-inline: 10px 16px; color: var(--blue); }
+.composer__context img { margin-inline: 10px 4px; object-fit: cover; border-radius: 6px; }
+.composer__context div { flex: 1; min-width: 0; }
+.composer__context b { color: var(--blue); font-weight: 600; }
+.composer__context :is(b, span) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -24,14 +24,36 @@ export type Chat = {
   lastMessage?: string;
   lastMessageAt?: string;
   unreadCount: number;
+  pinned?: MessageQuote;
 };
+
+export type ChatInfo = Chat & {
+  description?: string;
+  memberCount?: number;
+  botStatus?: string;
+  canDeleteMessages?: boolean;
+  canPinMessages?: boolean;
+  isForum?: boolean;
+  pinnedMessage?: string;
+  administrators?: { id: number; name: string; status: string; username?: string }[];
+};
+
+export type MessageQuote = { telegramId: number; senderName: string; text: string };
 
 export type Message = {
   id: string;
   telegramId?: number;
   chatId: string;
   text: string;
+  caption?: string;
   media?: MessageMedia;
+  replyTo?: MessageQuote;
+  threadId?: number;
+  editedAt?: string;
+  senderId?: number;
+  senderUsername?: string;
+  forwardedFrom?: string;
+  protected?: boolean;
   direction: 'incoming' | 'outgoing';
   senderName: string;
   sentAt: string;
@@ -39,7 +61,7 @@ export type Message = {
 };
 
 export type MessageMedia = {
-  type: 'photo' | 'sticker' | 'video' | 'video_note' | 'voice';
+  type: 'photo' | 'sticker' | 'video' | 'video_note' | 'voice' | 'animation' | 'audio';
   fileId: string;
   fileUniqueId?: string;
   fileName?: string;
@@ -71,7 +93,14 @@ export type TgManagerApi = {
   selectBot(botId: string): Promise<AppState>;
   syncBot(botId: string): Promise<AppState>;
   findChat(botId: string, userId: string): Promise<{ state: AppState; chatId: string }>;
-  sendMessage(botId: string, chatId: string, text: string): Promise<AppState>;
+  getChatInfo(botId: string, chatId: string): Promise<ChatInfo>;
+  getPeerAvatar(botId: string, peerId: number): Promise<string | null>;
+  sendMessage(botId: string, chatId: string, text: string, replyTo?: number, photo?: Uint8Array): Promise<AppState>;
+  sendSticker(botId: string, chatId: string, source: { chatId: string; telegramId: number }, replyTo?: number): Promise<AppState>;
+  editMessage(botId: string, chatId: string, messageId: number, text: string): Promise<AppState>;
+  deleteMessage(botId: string, chatId: string, messageId: number): Promise<AppState>;
+  forwardMessage(botId: string, chatId: string, messageId: number, destination: string): Promise<AppState>;
+  pinMessage(botId: string, chatId: string, messageId: number, pin: boolean): Promise<AppState>;
   markRead(botId: string, chatId: string): Promise<AppState>;
   getAvatar(botId: string, fileId: string): Promise<string | null>;
   getMedia(botId: string, fileId: string, mimeType?: string): Promise<MediaPayload | null>;
