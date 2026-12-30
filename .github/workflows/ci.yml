@@ -35,3 +35,6 @@ jobs:
 
       - name: Build web
         run: npm run build:web
+
+      - name: Test Electron
+        run: npm run test:electron

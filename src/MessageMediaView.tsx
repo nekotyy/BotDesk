@@ -1,16 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AnimationItem } from 'lottie-web';
-import { LoaderCircle, Pause, Play, RotateCw, X } from 'lucide-react';
+import { Download, FileText, LoaderCircle, Minus, Pause, Play, Plus, RotateCw, X } from 'lucide-react';
+import { errorText } from './Dialog';
 import type { MediaPayload, Message, MessageMedia } from './types';
 import './MessageMediaView.css';
 
 const labels = {
   photo: 'Фото', sticker: 'Стикер', video: 'Видео', video_note: 'Кружок',
-  voice: 'Голосовое сообщение', audio: 'Аудио', animation: 'Анимация',
+  voice: 'Голосовое сообщение', audio: 'Аудио', animation: 'Анимация', document: 'Файл',
 };
 
 export function mediaLabel(type: MessageMedia['type']) {
   return labels[type] || 'Медиа';
+}
+
+export function fileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 ** 2) return `${Math.ceil(bytes / 1024)} КБ`;
+  return `${(bytes / 1024 ** 2).toLocaleString('ru', { maximumFractionDigits: 1 })} МБ`;
 }
 
 function LottieSticker({ data, onError }: { data: unknown; onError: () => void }) {
@@ -62,21 +70,95 @@ function VideoNote({ src, duration, onError }: { src: string; duration?: number;
   </button>;
 }
 
-function Preview({ media, payload, onError }: { media: MessageMedia; payload: MediaPayload; onError: () => void }) {
+export function PhotoViewer({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const anchor = useRef<{ x: number; y: number; left: number; top: number }>(null);
+  const drag = useRef({ x: 0, y: 0 });
+  const [ratio, setRatio] = useState(1);
+  const [zoom, setZoom] = useState(100);
+
+  const adjust = useCallback((step: number, cursor?: { clientX: number; clientY: number }) => {
+    const box = image.current!.getBoundingClientRect();
+    const left = cursor?.clientX ?? innerWidth / 2;
+    const top = cursor?.clientY ?? innerHeight / 2;
+    anchor.current = { left, top, x: (left - box.left) / box.width, y: (top - box.top) / box.height };
+    setZoom((current) => step ? Math.max(50, Math.min(500, current + step)) : 100);
+  }, []);
+
+  useLayoutEffect(() => {
+    const point = anchor.current;
+    if (!point) return;
+    const box = image.current!.getBoundingClientRect();
+    pane.current!.scrollBy(box.left + point.x * box.width - point.left, box.top + point.y * box.height - point.top);
+  }, [zoom]);
+
+  useEffect(() => {
+    const popup = dialog.current!;
+    const area = pane.current!;
+    function wheel(event: WheelEvent) {
+      if (!event.deltaY || event.shiftKey) return;
+      event.preventDefault();
+      adjust(event.deltaY < 0 ? 25 : -25, event);
+    }
+    if (!popup.open) popup.showModal();
+    area.addEventListener('wheel', wheel, { passive: false });
+    return () => area.removeEventListener('wheel', wheel);
+  }, [adjust]);
+
+  return createPortal(<dialog ref={dialog} className="photo-viewer" aria-label={title} closedby="any"
+    onClose={onClose}
+    onClick={(e) => { e.stopPropagation(); if (!(e.target as Element).closest('img, button')) e.currentTarget.close(); }}
+    onContextMenu={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+    onKeyDown={(e) => {
+      e.stopPropagation();
+      if (['+', '=', '-', '0'].includes(e.key)) {
+        e.preventDefault();
+        adjust(e.key === '0' ? 0 : e.key === '-' ? -25 : 25);
+      } else if (e.key.startsWith('Arrow')) {
+        e.preventDefault();
+        pane.current?.scrollBy(e.key === 'ArrowLeft' ? -60 : e.key === 'ArrowRight' ? 60 : 0,
+          e.key === 'ArrowUp' ? -60 : e.key === 'ArrowDown' ? 60 : 0);
+      }
+    }}>
+    <header>
+      <span>{title}</span>
+      <button type="button" aria-label="Закрыть фото" onClick={() => dialog.current?.close()}><X aria-hidden /></button>
+    </header>
+    <div ref={pane} className="photo-viewer__pane" tabIndex={0} role="region" aria-label="Прокрутка фото">
+      <img ref={image} src={src} alt={title} draggable={false} style={{ width: `calc(min(94vw, (100vh - 136px) * ${ratio}) * ${zoom / 100})` }}
+        onLoad={({ currentTarget }) => setRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
+        onDoubleClick={(e) => adjust(zoom === 100 ? 100 : 0, e)}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !pane.current) return;
+          drag.current = { x: pane.current.scrollLeft + e.clientX, y: pane.current.scrollTop + e.clientY };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) pane.current?.scrollTo(drag.current.x - e.clientX, drag.current.y - e.clientY);
+        }} />
+    </div>
+    <footer>
+      <button type="button" aria-label="Отдалить" disabled={zoom === 50} onClick={() => adjust(-25)}><Minus aria-hidden /></button>
+      <button type="button" aria-label="Сбросить масштаб" title="Сбросить масштаб" onClick={() => adjust(0)}>{zoom}%</button>
+      <button type="button" aria-label="Приблизить" disabled={zoom === 500} onClick={() => adjust(25)}><Plus aria-hidden /></button>
+    </footer>
+  </dialog>, document.body);
+}
+
+function Preview({ media, payload, onError }: { media: MessageMedia; payload: MediaPayload; onError: () => void }) {
+  const [viewing, setViewing] = useState(false);
   const sticker = useRef<HTMLVideoElement>(null);
   const label = mediaLabel(media.type);
   if (payload.kind === 'lottie') return <LottieSticker data={payload.json} onError={onError} />;
   const src = payload.dataUrl;
   const dimensions = { width: media.width || 320, height: media.height || 240 };
   if (media.type === 'photo') return <>
-    <button className="media-content media-photo" type="button" onClick={() => dialog.current?.showModal()} aria-label="Увеличить фото">
+    <button className="media-content media-photo" type="button" onClick={() => setViewing(true)} aria-label="Увеличить фото">
       <img src={src} alt={label} {...dimensions} onError={onError} />
     </button>
-    <dialog ref={dialog} className="photo-viewer" closedby="any" aria-label="Просмотр фото">
-      <img src={src} alt={label} {...dimensions} />
-      <form method="dialog"><button aria-label="Закрыть фото"><X aria-hidden="true" /></button></form>
-    </dialog>
+    {viewing && <PhotoViewer src={src} title="Просмотр фото" onClose={() => setViewing(false)} />}
   </>;
   if (payload.kind === 'image') return <img className="media-content" src={src} alt={label} {...dimensions} onError={onError} />;
   if (payload.kind === 'audio') return <audio controls src={src} preload="metadata" aria-label={media.fileName || label} onError={onError} />;
@@ -128,7 +210,42 @@ function Attachment({ botId, media }: { botId: string; media: MessageMedia }) {
   </div>;
 }
 
-export function MessageMediaView({ botId, message }: { botId: string; message: Message }) {
-  if (!message.media) return null;
-  return <Attachment key={`${botId}:${message.media.fileId}`} botId={botId} media={message.media} />;
+function DocumentView({ media, save }: { media: MessageMedia; save?: () => Promise<boolean> }) {
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const name = media.fileName?.replace(/[\p{Cc}\p{Cf}]/gu, '_') || mediaLabel(media.type);
+  const bytes = media.fileSize;
+  const size = bytes == null ? '' : fileSize(bytes);
+
+  async function download() {
+    if (!save || saving) return;
+    setSaving(true);
+    try { setStatus(await save() ? 'Сохранено' : ''); }
+    catch (error) { setStatus(errorText(error)); }
+    finally { setSaving(false); }
+  }
+
+  return <div className="message-file">
+    {save ? <button type="button" disabled={saving} onClick={download} aria-label={`Скачать ${name}`} title="Скачать файл">
+      {saving ? <LoaderCircle className="spin" aria-hidden /> : <Download aria-hidden />}
+    </button> : <FileText aria-hidden />}
+    <div><bdi>{name}</bdi><small role="status">{saving ? 'Сохранение...' : status || size}</small></div>
+  </div>;
+}
+
+type MediaMessage = Pick<Message, 'media'> & Partial<Pick<Message, 'chatId' | 'telegramId' | 'protected'>>;
+
+export function MessageMediaView({ botId, message }: { botId: string; message: MediaMessage }) {
+  const { media, chatId, telegramId } = message;
+  if (!media) return null;
+  if (media.fileSize && media.fileSize > 20 * 1024 ** 2) {
+    return <div className="media-state">{media.fileName || mediaLabel(media.type)} ({fileSize(media.fileSize)}). Бот может скачать до 20 МБ.</div>;
+  }
+  const key = `${botId}:${media.fileId}`;
+  if (media.type === 'document') {
+    const save = chatId && telegramId && !message.protected && window.tgManager
+      ? () => window.tgManager.saveDocument(botId, chatId, telegramId) : undefined;
+    return <DocumentView key={key} media={media} save={save} />;
+  }
+  return <Attachment key={key} botId={botId} media={media} />;
 }

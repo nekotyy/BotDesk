@@ -14,8 +14,9 @@
     "icon:generate": "node scripts/generate-icon.mjs",
     "build:web": "tsc -b && vite build",
     "build": "npm run build:web && electron-builder --win nsis portable --x64 && electron-builder --win nsis portable --ia32",
-    "lint": "oxlint src",
+    "lint": "oxlint src electron test",
     "test": "node --test test/*.test.mjs",
+    "test:electron": "node test/run-electron.cjs",
     "typecheck": "tsc -b --pretty false"
   },
   "build": {

@@ -36,12 +36,31 @@
 .pinned svg, .pinned b { color: var(--blue); }
 .pinned span, .quote :is(b, span), .author-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pinned b, .quote :is(b, span) { display: block; }
+.pinned strong { font-weight: 600; }
+.pin-event { text-align: center; margin: 10px 0; }
+.pin-event button {
+  display: inline-flex;
+  align-items: center;
+  max-width: 80%;
+  padding: 5px 12px;
+  border-radius: 16px;
+  background: var(--service);
+  color: white;
+  gap: 6px;
+  font-size: 13px;
+}
+.pin-event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pin-event button:hover { filter: brightness(.92); }
+.pin-event button .lucide { width: 14px; height: 14px; }
+.pin-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dialog > .attachment { margin: 12px auto; }
+.origin { font-size: 13px; font-weight: 600; color: var(--stamp); }
+.floating .origin { color: #fff; background: var(--service); width: fit-content; margin-left: auto; padding: 2px 8px; border-radius: 10px; }
 
 .history { flex: 1; min-height: 0; position: relative; }
 .messages { height: 100%; padding: 2px 0 14px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
-.messages { display: flex; flex-direction: column; }
-.messages > div { flex: none; }
-.messages > div:first-child { margin-top: auto; }
+.messages { display: flex; flex-direction: column-reverse; }
+.message-list { flex: none; }
 .day { display: flex; justify-content: center; margin: 14px 0; }
 .day span, .empty-chat span {
   color: #fff;
@@ -148,3 +167,7 @@
 .sticker-picker button:enabled:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .sticker-picker > div > button { position: absolute; inset: 0; border-radius: 6px; }
 .sticker-picker .attachment { min-height: 0; width: 100%; }
+.sticker-search, .sticker-sets { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sticker-search input { min-width: 0; flex: 1; background: var(--surface-soft); color: var(--ink); border: none; padding: 9px; border-radius: 6px; }
+.sticker-sets { flex-wrap: wrap; max-height: 84px; overflow-y: auto; }
+.sticker-sets button { color: var(--blue); background: var(--surface-soft); border-radius: 5px; padding: 6px; overflow-wrap: anywhere; font-size: 14px; }

@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, Check, CircleHelp, Eye, EyeOff, LoaderCircle, Menu, Plus, RefreshCw, Search, SquarePen, Trash2, Users, Megaphone, X } from 'lucide-react';
-import type { AppState, Bot, Chat } from './types';
+import type { AppState, Bot, Chat, Message } from './types';
 import { Avatar } from './Profile';
 import { Conversation } from './Conversation';
 import { Dialog, errorText } from './Dialog';
@@ -63,7 +63,9 @@ function AddBotForm({ onboarding = false, onDone, onCancel }: { onboarding?: boo
   );
 }
 
-function ChatRow({ chat, botId, active, onClick }: { chat: Chat; botId: string; active: boolean; onClick: () => void }) {
+function ChatRow({ chat, botId, origin, active, onClick }: {
+  chat: Chat; botId: string; origin?: Message['origin']; active: boolean; onClick: () => void;
+}) {
   return <button className="chat-row" onClick={onClick} aria-current={active} aria-label={`Открыть чат ${chat.title}`}>
     <Avatar title={chat.title} botId={botId} fileId={chat.avatarFileId} peerId={chat.telegramId} />
     <span className="chat-summary">
@@ -72,7 +74,7 @@ function ChatRow({ chat, botId, active, onClick }: { chat: Chat; botId: string; 
         <b>{chat.title}</b><time>{timeLabel(chat.lastMessageAt)}</time>
       </span>
       <span>
-        <span>{chat.lastMessage || (chat.username ? `@${chat.username}` : `ID ${chat.telegramId}`)}</span>
+        <span>{origin && <b>{origin === 'bot' ? 'Бот' : 'Вы'} </b>}{chat.lastMessage || (chat.username ? `@${chat.username}` : `ID ${chat.telegramId}`)}</span>
         {chat.unreadCount > 0 && <strong>{chat.unreadCount > 99 ? '99+' : chat.unreadCount}</strong>}
       </span>
     </span>
@@ -99,6 +101,15 @@ function Workspace({ bot, state, onState, onManage, notify }: WorkspaceProps) {
   const filtered = q ? chats.filter((chat) => `${chat.title} ${chat.username || ''} ${chat.telegramId}`.toLowerCase().includes(q)) : chats;
 
   useEffect(() => {
+    if (!active || !window.tgManager) return;
+    let live = true;
+    window.tgManager.refreshChat(bot.id, active.id).then((next) => {
+      if (live) onState(next);
+    }).catch(() => { /* Оставляем локальную историю при недоступности Telegram. */ });
+    return () => { live = false; };
+  }, [bot.id, active?.id]);
+
+  useEffect(() => {
     if (!active) return;
     if (active.id !== activeId) setActiveId(active.id);
     if (active.unreadCount && window.tgManager) {
@@ -123,7 +134,10 @@ function Workspace({ bot, state, onState, onManage, notify }: WorkspaceProps) {
 
   async function sync() {
     setBusy(true);
-    try { onState(await window.tgManager.syncBot(bot.id)); }
+    try {
+      onState(await window.tgManager.syncBot(bot.id));
+      if (active) onState(await window.tgManager.refreshChat(bot.id, active.id));
+    }
     catch (e) { notify(errorText(e)); }
     finally { setBusy(false); }
   }
@@ -141,7 +155,9 @@ function Workspace({ bot, state, onState, onManage, notify }: WorkspaceProps) {
         <button className="icon-button" aria-label="Открыть по ID" title="Открыть по ID" onClick={() => { setError(''); setShowId(true); }}><SquarePen /></button>
       </header>
       <div className="chat-list">
-        {filtered.map((chat) => <ChatRow key={chat.id} chat={chat} botId={bot.id} active={chat.id === active?.id} onClick={() => setActiveId(chat.id)} />)}
+          {filtered.map((chat) => <ChatRow key={chat.id} chat={chat} botId={bot.id}
+            origin={state.messagesByBot[bot.id]?.[chat.id]?.at(-1)?.origin}
+            active={chat.id === active?.id} onClick={() => setActiveId(chat.id)} />)}
         {!filtered.length && <div className="empty-list">
           {q ? 'Чаты не найдены' : 'Здесь появятся входящие сообщения.'}
           <button onClick={() => { setError(''); setShowId(true); }}>Открыть чат по ID</button>

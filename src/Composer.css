@@ -12,7 +12,7 @@
   align-items: flex-end;
 }
 
-.composer button {
+.composer :where(button) {
   display: grid;
   place-items: center;
   flex: 0 0 44px;
@@ -29,6 +29,12 @@
 .composer :focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .composer button[type=submit] svg { width: 26px; height: 26px; }
 .composer .lucide-send-horizontal path:last-child { stroke: var(--surface); stroke-width: 1.5px; }
+.composer .message-menu {
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin-bottom: 6px;
+}
+.composer .message-menu button { justify-content: flex-start; color: var(--ink); }
 
 .composer textarea {
   field-sizing: content;
@@ -61,7 +67,7 @@
 }
 
 .composer__context > svg { margin-inline: 10px 16px; color: var(--blue); }
-.composer__context img { margin-inline: 10px 4px; object-fit: cover; border-radius: 6px; }
+.composer__context :is(img, video) { margin-inline: 10px 4px; object-fit: cover; border-radius: 6px; }
 .composer__context div { flex: 1; min-width: 0; }
 .composer__context b { color: var(--blue); font-weight: 600; }
 .composer__context :is(b, span) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -27,3 +27,13 @@ export function Dialog({ title, children, onClose }: DialogProps) {
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Не удалось выполнить действие.';
 }
+
+export function menuKeyDown(e: React.KeyboardEvent<HTMLElement>) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab'].includes(e.key)) return;
+  if (e.key === 'Tab') return e.currentTarget.hidePopover();
+  e.preventDefault();
+  const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+  const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : i + (e.key === 'ArrowDown' ? 1 : -1);
+  buttons[(next + buttons.length) % buttons.length]?.focus();
+}

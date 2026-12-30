@@ -21,11 +21,15 @@ export type Chat = {
   username?: string;
   avatarUrl?: string;
   avatarFileId?: string;
+  avatarBigFileId?: string;
   lastMessage?: string;
   lastMessageAt?: string;
   unreadCount: number;
-  pinned?: MessageQuote;
+  pinned?: PinPreview;
 };
+
+export type Member = { id: number; name: string; username?: string; status?: string; isBot?: boolean; title?: string };
+export type Upload = { kind: 'document' | 'video' | 'sticker'; name: string; bytes: Uint8Array };
 
 export type ChatInfo = Chat & {
   description?: string;
@@ -34,11 +38,13 @@ export type ChatInfo = Chat & {
   canDeleteMessages?: boolean;
   canPinMessages?: boolean;
   isForum?: boolean;
-  pinnedMessage?: string;
-  administrators?: { id: number; name: string; status: string; username?: string }[];
+  administrators?: Member[];
+  members?: Member[];
+  member?: Member;
 };
 
 export type MessageQuote = { telegramId: number; senderName: string; text: string };
+export type PinPreview = MessageQuote & { media?: MessageMedia; caption?: string };
 
 export type Message = {
   id: string;
@@ -48,6 +54,7 @@ export type Message = {
   caption?: string;
   media?: MessageMedia;
   replyTo?: MessageQuote;
+  pinEvent?: PinPreview;
   threadId?: number;
   editedAt?: string;
   senderId?: number;
@@ -55,13 +62,15 @@ export type Message = {
   forwardedFrom?: string;
   protected?: boolean;
   direction: 'incoming' | 'outgoing';
+  origin?: 'operator' | 'bot';
+  senderIsBot?: boolean;
   senderName: string;
   sentAt: string;
   status: 'sending' | 'sent' | 'failed';
 };
 
 export type MessageMedia = {
-  type: 'photo' | 'sticker' | 'video' | 'video_note' | 'voice' | 'animation' | 'audio';
+  type: 'photo' | 'sticker' | 'video' | 'video_note' | 'voice' | 'animation' | 'audio' | 'document';
   fileId: string;
   fileUniqueId?: string;
   fileName?: string;
@@ -93,10 +102,14 @@ export type TgManagerApi = {
   selectBot(botId: string): Promise<AppState>;
   syncBot(botId: string): Promise<AppState>;
   findChat(botId: string, userId: string): Promise<{ state: AppState; chatId: string }>;
-  getChatInfo(botId: string, chatId: string): Promise<ChatInfo>;
-  getPeerAvatar(botId: string, peerId: number): Promise<string | null>;
-  sendMessage(botId: string, chatId: string, text: string, replyTo?: number, photo?: Uint8Array): Promise<AppState>;
-  sendSticker(botId: string, chatId: string, source: { chatId: string; telegramId: number }, replyTo?: number): Promise<AppState>;
+  getChatInfo(botId: string, chatId: string, groupId?: string): Promise<ChatInfo>;
+  refreshChat(botId: string, chatId: string): Promise<AppState>;
+  sendTyping(botId: string, chatId: string, replyTo?: number): Promise<boolean>;
+  getPeerAvatar(botId: string, peerId: number, large?: boolean): Promise<string | null>;
+  sendMessage(botId: string, chatId: string, text: string, replyTo?: number, photo?: Uint8Array, upload?: Upload): Promise<AppState>;
+  sendSticker(botId: string, chatId: string, source: { chatId: string; telegramId: number } | { fileId: string }, replyTo?: number): Promise<AppState>;
+  getStickerSet(botId: string, name: string): Promise<{ title: string; stickers: MessageMedia[] }>;
+  saveDocument(botId: string, chatId: string, messageId: number): Promise<boolean>;
   editMessage(botId: string, chatId: string, messageId: number, text: string): Promise<AppState>;
   deleteMessage(botId: string, chatId: string, messageId: number): Promise<AppState>;
   forwardMessage(botId: string, chatId: string, messageId: number, destination: string): Promise<AppState>;
