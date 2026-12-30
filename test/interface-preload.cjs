@@ -6,6 +6,7 @@ yesterday.setDate(yesterday.getDate() - 1);
 const bot = { id: 'test', telegramId: 7, name: 'Поддержка', username: 'test_bot', status: 'online', createdAt: sentAt };
 const chat = { id: '-10', telegramId: -10, title: 'Группа', type: 'supergroup', unreadCount: 0 };
 const member = { id: 11, name: 'Ольга', status: 'administrator' };
+const fallbackMember = { id: 12, name: 'Иван', status: 'member' };
 const sticker = { type: 'sticker', fileId: 'sticker', setName: 'TestPack', width: 128, height: 128 };
 const messages = [
   ...Array.from({ length: 20 }, (_, i) => ({
@@ -37,7 +38,9 @@ function sent(media, replyTo) {
 }
 
 const typing = [];
+let avatarFailed = false;
 contextBridge.exposeInMainWorld('typingCalls', () => typing);
+contextBridge.exposeInMainWorld('avatarFailed', () => avatarFailed);
 contextBridge.exposeInMainWorld('tgManager', {
   getState: async () => state,
   onStateChanged: () => () => {},
@@ -50,7 +53,15 @@ contextBridge.exposeInMainWorld('tgManager', {
     return state;
   },
   getAvatar: async (_, file) => photo(file === 'large' ? 256 : 32),
-  getPeerAvatar: async (_, id) => id === member.id ? photo(48) : null,
+  getPeerAvatar: async (_, id, large) => {
+    if (id === member.id) return photo(large ? 320 : 48);
+    if (id !== fallbackMember.id) return null;
+    if (large) {
+      avatarFailed = true;
+      throw new Error('Временно недоступно');
+    }
+    return photo(52);
+  },
   getStickerSet: async (_, name) => {
     if (name !== sticker.setName) throw new Error('Неверный набор');
     return { title: 'Тестовый набор', stickers: [sticker] };
@@ -69,7 +80,7 @@ contextBridge.exposeInMainWorld('tgManager', {
   },
   saveDocument: async (_, id, messageId) => id === chat.id && messageId === 26,
   getChatInfo: async (_, id, groupId) => {
-    if (id === chat.id) return { ...chat, members: [member], memberCount: 12 };
+    if (id === chat.id) return { ...chat, members: [member, fallbackMember], memberCount: 12 };
     if (id !== String(member.id) || groupId !== chat.id) throw new Error('Неверный ID участника или группы');
     return { id, telegramId: member.id, type: 'private', title: member.name, member, unreadCount: 0 };
   },

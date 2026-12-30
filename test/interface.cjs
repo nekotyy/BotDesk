@@ -1,5 +1,6 @@
 const { app, BrowserWindow, nativeTheme } = require('electron');
 const path = require('node:path');
+const { version } = require('../package.json');
 
 const profile = process.env.BOTDESK_TEST_PROFILE;
 if (!profile || !path.isAbsolute(profile)) {
@@ -41,16 +42,38 @@ async function checkInterface(width, height, theme) {
     if (innerWidth !== width || innerHeight !== height || !matchMedia(`(prefers-color-scheme: ${theme})`).matches) {
       throw new Error(`Неверный размер окна или тема: ${innerWidth}x${innerHeight}, ${theme}`);
     }
-    for (const el of document.querySelectorAll('html, .workspace, .messages, .profile, .composer')) {
+    for (const el of document.querySelectorAll('html, .workspace, .chat-row, .thread-header, .messages, .profile, .profile__body, .roster li, .composer')) {
       if (el.scrollWidth > el.clientWidth + 1) throw new Error(`Горизонтальная прокрутка: ${el.className || el.tagName}`);
     }
   }
 
   async function photo(selector, width) {
-    const img = await visible(selector);
+    const img = await waitFor(() => {
+      const el = document.querySelector(selector);
+      return el?.checkVisibility() && el.naturalWidth === width && el;
+    }, `Не загрузилось фото ${selector} шириной ${width}px`);
     await img.decode();
-    if (img.naturalWidth !== width) throw new Error(`Неверное фото: ${selector}, ${img.naturalWidth}px`);
     return img;
+  }
+
+  async function openAvatar(selector, thumb, diameter, large) {
+    const button = await visible(selector);
+    button.scrollIntoView({ block: 'nearest' });
+    const img = await photo(selector + ' img', thumb);
+    if (img.clientWidth !== diameter || img.clientHeight !== diameter || getComputedStyle(img).borderRadius !== '50%') {
+      throw new Error(`Неверный размер или форма аватара ${selector}`);
+    }
+    checkLayout();
+    const box = img.getBoundingClientRect();
+    const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!button.contains(target)) throw new Error(`Недоступен клик по аватару ${selector}`);
+    target.click();
+    return photo('.photo-viewer[open] img', large);
+  }
+
+  async function closePhoto() {
+    (await visible('[aria-label="Закрыть фото"]')).click();
+    await waitFor(() => !document.querySelector('.photo-viewer'), 'Просмотр фото не закрылся');
   }
 
   await visible('#message-23.outgoing .origin', 'Вы');
@@ -59,20 +82,39 @@ async function checkInterface(width, height, theme) {
   const days = [...document.querySelectorAll('.day')].map(el => el.innerText);
   if (days.join(' ') !== 'Вчера Сегодня') throw new Error('Неверные разделители дат ' + days.join(' '));
   await checkBottom('появление закрепа');
-  await photo('.thread-header .chat-avatar img', 32);
-  await photo('#message-22 .author img', 48);
-  checkLayout();
-  (await visible('.thread-header .chat-avatar')).click();
-  const original = await photo('dialog[open] img', 256);
+  await openAvatar('.chat-row .chat-avatar', 32, 50, 256);
+  await closePhoto();
+  const original = await openAvatar('.thread-header .chat-avatar', 32, 40, 256);
   const size = original.clientWidth;
   (await visible('[aria-label="Приблизить"]')).click();
-  await visible('[aria-label="Сбросить масштаб"]', '125%');
+  const reset = await visible('[aria-label="Сбросить масштаб"]', '125%');
   if (original.clientWidth <= size) throw new Error('Фото не увеличилось');
-  (await visible('[aria-label="Закрыть фото"]')).click();
+  reset.click();
+  await visible('[aria-label="Сбросить масштаб"]', '100%');
+  const center = { bubbles: true, cancelable: true, clientX: width / 2, clientY: height / 2 };
+  original.dispatchEvent(new MouseEvent('dblclick', center));
+  await visible('[aria-label="Сбросить масштаб"]', '200%');
+  original.dispatchEvent(new WheelEvent('wheel', { ...center, deltaY: 100 }));
+  await visible('[aria-label="Сбросить масштаб"]', '175%');
+  if (Math.abs(original.clientWidth - size * 1.75) > 1) throw new Error('Масштаб фото не совпадает с индикатором');
+  await closePhoto();
+
+  await openAvatar('#message-22 .author', 48, 40, 320);
+  await closePhoto();
+  if (document.querySelector('.profile')) throw new Error('Нажатие на аватар открыло профиль');
+  (await visible('#message-22 .author-name')).click();
+  await visible('.profile__identity', 'Администратор');
+  await openAvatar('.profile__identity .chat-avatar', 48, 80, 320);
+  await closePhoto();
+  (await visible('[aria-label="Закрыть профиль"]')).click();
 
   (await visible('.chat-title', 'Группа')).click();
   const member = await visible('.roster li button', 'Ольга');
-  checkLayout();
+  await openAvatar('.roster li:first-child .chat-avatar', 48, 40, 320);
+  await closePhoto();
+  await openAvatar('.roster li:last-child .chat-avatar', 52, 40, 52);
+  await waitFor(() => window.avatarFailed(), 'Не запрошено большое фото второго участника');
+  await closePhoto();
   member.click();
   await visible('.profile__identity', 'Администратор');
   (await visible('[aria-label="Назад к группе"]')).click();
@@ -130,7 +172,7 @@ async function checkInterface(width, height, theme) {
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     show: false, frame: false, enableLargerThanScreen: true,
-    webPreferences: { preload: path.join(__dirname, 'interface-preload.cjs'), partition: 'ui-test', backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, 'interface-preload.cjs'), partition: 'ui-test', offscreen: true, backgroundThrottling: false },
   });
   const page = win.webContents;
   page.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
@@ -139,6 +181,7 @@ app.whenReady().then(async () => {
     nativeTheme.themeSource = theme;
     win.setContentSize(width, height);
     await win.loadFile(path.join(__dirname, '../dist/index.html'));
+    if (page.getTitle() !== `BotDesk ${version}`) throw new Error(`Неверный заголовок окна: ${page.getTitle()}`);
     await page.executeJavaScript(`(${checkInterface})(${width}, ${height}, "${theme}")`);
     console.log(`Интерфейс ${width}x${height}, ${theme}: проверка прошла`);
   }

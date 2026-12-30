@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { AlertTriangle, Check, CircleHelp, Eye, EyeOff, LoaderCircle, Menu, Plus, RefreshCw, Search, SquarePen, Trash2, Users, Megaphone, X } from 'lucide-react';
 import type { AppState, Bot, Chat, Message } from './types';
-import { Avatar } from './Profile';
+import { ChatAvatar } from './Profile';
 import { Conversation } from './Conversation';
 import { Dialog, errorText } from './Dialog';
 import './App.css';
@@ -66,9 +66,9 @@ function AddBotForm({ onboarding = false, onDone, onCancel }: { onboarding?: boo
 function ChatRow({ chat, botId, origin, active, onClick }: {
   chat: Chat; botId: string; origin?: Message['origin']; active: boolean; onClick: () => void;
 }) {
-  return <button className="chat-row" onClick={onClick} aria-current={active} aria-label={`Открыть чат ${chat.title}`}>
-    <Avatar title={chat.title} botId={botId} fileId={chat.avatarFileId} peerId={chat.telegramId} />
-    <span className="chat-summary">
+  return <div className="chat-row">
+    <ChatAvatar botId={botId} chat={chat} />
+    <button className="chat-summary" onClick={onClick} aria-current={active} aria-label={`Открыть чат ${chat.title}`}>
       <span>
         {chat.type === 'channel' ? <Megaphone /> : chat.type !== 'private' && <Users />}
         <b>{chat.title}</b><time>{timeLabel(chat.lastMessageAt)}</time>
@@ -77,8 +77,8 @@ function ChatRow({ chat, botId, origin, active, onClick }: {
         <span>{origin && <b>{origin === 'bot' ? 'Бот' : 'Вы'} </b>}{chat.lastMessage || (chat.username ? `@${chat.username}` : `ID ${chat.telegramId}`)}</span>
         {chat.unreadCount > 0 && <strong>{chat.unreadCount > 99 ? '99+' : chat.unreadCount}</strong>}
       </span>
-    </span>
-  </button>;
+    </button>
+  </div>;
 }
 
 type WorkspaceProps = {
@@ -165,8 +165,8 @@ function Workspace({ bot, state, onState, onManage, notify }: WorkspaceProps) {
       </div>
       {bot.lastError && <div className="sync-error" role="alert"><AlertTriangle />{bot.lastError}</div>}
       <footer className="account">
-        <button onClick={onManage} title="Управление ботами">
-          <Avatar title={bot.name} botId={bot.id} fileId={bot.avatarFileId} size="sm" online={bot.status === 'online'} />
+        <ChatAvatar botId={bot.id} chat={{ ...bot, title: bot.name }} size="sm" online={bot.status === 'online'} />
+        <button className="account-name" onClick={onManage} title="Управление ботами">
           <span><b>{bot.name}</b><small>{bot.status === 'offline' ? 'Нет соединения' : bot.status === 'syncing' ? 'Синхронизация...' : `@${bot.username}`}</small></span>
         </button>
         <button className="icon-button" title={`Синхронизировать. Последняя проверка ${timeLabel(bot.lastSyncAt)}`}
@@ -238,11 +238,11 @@ export default function App() {
       </main>}
     {panel === 'bots' && <Dialog title="Мои боты" onClose={() => setPanel(undefined)}>
       {state.bots.map((bot) => <div key={bot.id} className="account">
-        <button onClick={async () => {
+        <ChatAvatar botId={bot.id} chat={{ ...bot, title: bot.name }} online={bot.status === 'online'} />
+        <button className="account-name" onClick={async () => {
           if (selected?.id === bot.id) return setPanel(undefined);
           try { done(await window.tgManager.selectBot(bot.id)); } catch (e) { setError(errorText(e)); }
         }}>
-          <Avatar title={bot.name} botId={bot.id} fileId={bot.avatarFileId} online={bot.status === 'online'} />
           <span><b>{bot.name}</b><small>@{bot.username}</small></span>
           {selected?.id === bot.id && <Check aria-label="Выбран" />}
         </button>

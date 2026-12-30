@@ -4,7 +4,7 @@ import type { AppState, Bot, Chat, Message, MessageMedia, PinPreview, Upload } f
 import { Composer } from './Composer';
 import { Dialog, errorText, menuKeyDown } from './Dialog';
 import { mediaLabel, MessageMediaView } from './MessageMediaView';
-import { Avatar, ChatAvatar, Profile } from './Profile';
+import { ChatAvatar, Profile } from './Profile';
 import './Conversation.css';
 
 const time = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' });
@@ -71,9 +71,8 @@ function Bubble({ botId, chat, message, grouped, onProfile, onJump, onAction }: 
 
   return <article id={`message-${telegramId}`} className={`message-line ${outgoing ? 'outgoing' : 'incoming'} ${grouped ? 'grouped' : ''}`}>
     {group && (grouped ? <span className="author-space" /> :
-      <button className="author" onClick={showAuthor} title={senderId ? senderName : 'В старой истории нет ID автора'}>
-        <Avatar title={senderName} botId={botId} peerId={senderId} size="sm" />
-      </button>)}
+      <ChatAvatar author botId={botId} size="sm" onMissing={showAuthor}
+        chat={senderId === chat.telegramId ? chat : { title: senderName, telegramId: senderId }} />)}
     <div className={`bubble ${floating ? 'floating' : ''}`} onContextMenu={showMenu}
       onDoubleClick={(e) => {
         if (telegramId && !(e.target as Element).closest('button, video, audio') && !window.getSelection()?.toString()) act('reply');

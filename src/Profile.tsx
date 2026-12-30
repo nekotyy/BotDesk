@@ -17,23 +17,28 @@ async function loadAvatar(botId: string, fileId?: string, peerId?: number, large
 }
 
 type AvatarProps = {
-  title: string;
-  botId?: string;
-  fileId?: string;
-  peerId?: number;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  botId: string;
+  chat: { title: string; telegramId?: number; avatarFileId?: string; avatarBigFileId?: string };
+  size?: 'sm' | 'md' | 'xl';
   online?: boolean;
+  author?: boolean;
+  onMissing?: () => void;
 };
 
-export function Avatar({ title, botId, fileId, peerId, size = 'md', online = false }: AvatarProps) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const key = `${botId}:${fileId ? `file:${fileId}` : `peer:${peerId}`}`;
+export function ChatAvatar({ botId, chat, size = 'md', online, author, onMissing }: AvatarProps) {
+  const { title, telegramId: peerId, avatarFileId: fileId, avatarBigFileId: bigId } = chat;
+  const ref = useRef<HTMLButtonElement>(null);
+  const key = `${botId}:${peerId}:${fileId || ''}`;
   const [photo, setPhoto] = useState<{ key: string; url: string }>();
+  const [open, setOpen] = useState(false);
+  const [large, setLarge] = useState<string | null>();
+  const [attempt, setAttempt] = useState(0);
+  const thumbnail = photo?.key === key ? photo.url : undefined;
   const initials = title.match(/[\p{L}\p{N}]+/gu)?.slice(0, 2).map((part) => [...part][0]).join('').toUpperCase() || 'TG';
   const color = colors[Math.abs(peerId ?? title.codePointAt(0) ?? 0) % colors.length];
 
   useEffect(() => {
-    if (!ref.current || !botId || (!fileId && !peerId) || !window.tgManager) return;
+    if (!ref.current || (!fileId && !peerId) || !window.tgManager) return;
     let active = true;
     const observer = new IntersectionObserver(([entry]) => {
       if (!active || !entry.isIntersecting) return;
@@ -54,39 +59,45 @@ export function Avatar({ title, botId, fileId, peerId, size = 'md', online = fal
     return () => { active = false; observer.disconnect(); };
   }, [botId, fileId, peerId, key]);
 
-  return (
-    <span ref={ref} className={`avatar avatar--${size}`} style={{ backgroundColor: color }}
-      role="img" aria-label={online ? `${title}, бот на связи` : title}>
-      {photo?.key === key ? <img src={photo.url} alt="" onError={() => setPhoto(undefined)} /> : initials}
-      {online && <i className="avatar__status" title="Бот на связи" />}
-    </span>
-  );
-}
+  useEffect(() => {
+    if (!open || !window.tgManager) return;
+    let active = true;
+    loadAvatar(botId, bigId, peerId, true).catch(() => null).then((url) => {
+      if (!active) return;
+      setLarge(url);
+      if (url) setPhoto((current) => current?.key === key ? current : { key, url });
+    });
+    return () => { active = false; };
+  }, [open, botId, bigId, peerId, key, attempt]);
 
-export function ChatAvatar({ botId, chat, size }: { botId: string; chat: Chat; size: 'sm' | 'xl' }) {
-  const [view, setView] = useState<string | null>();
-  const [loading, setLoading] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-
-  async function enlarge() {
-    if (loading) return;
-    setLoading(true);
-    const large = await loadAvatar(botId, chat.avatarBigFileId, chat.telegramId, true).catch(() => null);
-    setView(large || button.current?.querySelector('img')?.src || null);
-    setLoading(false);
+  const src = large || thumbnail;
+  function close() {
+    setOpen(false);
+    setLarge(undefined);
   }
-
+  const action = !peerId && !fileId ? 'Открыть сведения о группе' : `Увеличить фото ${title}`;
   return <>
-    <button className="chat-avatar" ref={button} aria-label={`Увеличить фото ${chat.title}`} title="Увеличить фото"
-      type="button" onClick={enlarge} aria-busy={loading}>
-      <Avatar title={chat.title} botId={botId} fileId={chat.avatarFileId} peerId={chat.telegramId} size={size} />
-      {loading && <LoaderCircle className="spin" />}
+    <button className={author ? 'chat-avatar author' : 'chat-avatar'} type="button" ref={ref}
+      aria-label={online ? `${action}, бот на связи` : action} title={action} aria-haspopup={peerId || fileId ? 'dialog' : undefined}
+      onClick={() => !peerId && !fileId ? onMissing?.() : setOpen(true)}>
+      <span className={`avatar avatar--${size}`} style={{ backgroundColor: color }}>
+        {thumbnail ? <img src={thumbnail} alt="" draggable={false} onError={() => {
+          avatarCache.delete(key);
+          setPhoto(undefined);
+        }} /> : initials}
+        {online && <i className="avatar__status" title="Бот на связи" />}
+      </span>
     </button>
-    {view && <PhotoViewer src={view} title={chat.title} onClose={() => setView(undefined)} />}
-    {view === null && <Dialog title={chat.title} onClose={() => setView(undefined)}>
-      <p>Фото отсутствует или недоступно боту.</p>
-      <button className="button" onClick={() => { setView(undefined); void enlarge(); }}>Повторить</button>
-    </Dialog>}
+    {open && (src ? <PhotoViewer src={src} title={title} onClose={close} /> :
+      <Dialog title={title} onClose={close}>
+        {large === undefined && window.tgManager
+          ? <p role="status"><LoaderCircle className="spin" /> Загружаем фото...</p>
+          : <p>Фото отсутствует или недоступно боту.</p>}
+        {large === null && <button className="button" onClick={() => {
+          setLarge(undefined);
+          setAttempt(attempt + 1);
+        }}>Повторить</button>}
+      </Dialog>)}
   </>;
 }
 
@@ -206,8 +217,8 @@ export function Profile({ botId, chat, groupId, onSelect, onBack, onClose }: Pro
             aria-label="Поиск участников" placeholder="Имя, username или ID" />
           <ul>{visible.map((person) => (
             <li key={person.id}>
-              <button onClick={() => showMember(person)}>
-                <Avatar title={person.name} botId={botId} peerId={person.id} size="sm" />
+              <ChatAvatar botId={botId} chat={{ title: person.name, telegramId: person.id }} size="sm" />
+              <button className="member-name" onClick={() => showMember(person)}>
                 <span>{person.name}<small>{person.title || botRoles[person.status || ''] || (person.isBot ? 'Бот' : 'Участник')}{person.username && ` @${person.username}`}</small></span>
               </button>
             </li>

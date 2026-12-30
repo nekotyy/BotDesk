@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron';
 import Store from 'electron-store';
 import { v4 as uuid } from 'uuid';
 import { extractMessageMedia, messageText, refreshChat, removeMessage, repairHistory, saveMessage, sendRequest } from './messages.mjs';
@@ -199,7 +199,9 @@ async function chatInfo(botId, chatId, groupId) {
 async function profilePhotoFileId(token, userId, large = false) {
   try {
     const photos = await telegram(token, 'getUserProfilePhotos', { user_id: userId, offset: 0, limit: 1 });
-    return photos.photos?.[0]?.at(large ? -1 : 0)?.file_id;
+    const sizes = photos.photos?.[0]?.filter((size) => size.file_id);
+    sizes?.sort((a, b) => a.width * a.height - b.width * b.height);
+    return sizes?.at(large ? -1 : 0)?.file_id;
   } catch {
     return undefined;
   }
@@ -214,7 +216,7 @@ async function downloadFile(token, fileId) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function telegramFileData(botId, fileId, mimeType = 'image/jpeg') {
+async function telegramFileData(botId, fileId, mimeType = 'image/jpeg', isAvatar = false) {
   if (!fileId) return null;
   const token = decryptToken(getBot(botId));
   const mediaDir = path.join(app.getPath('userData'), 'media');
@@ -222,6 +224,9 @@ async function telegramFileData(botId, fileId, mimeType = 'image/jpeg') {
   const safeId = `${botId}-${fileId}`.replace(/[^a-z0-9_-]/gi, '_').slice(0, 180);
   const mediaPath = path.join(mediaDir, `${safeId}.${extension}`);
   const toPayload = (buffer) => {
+    if (isAvatar && (!buffer.length || nativeImage.createFromBuffer(buffer).isEmpty())) {
+      throw new Error('Не удалось открыть фото профиля.');
+    }
     if (mimeType === 'application/x-tgsticker') {
       const json = gunzipSync(buffer, { maxOutputLength: 4 * 1024 * 1024 }).toString('utf8');
       return { kind: 'lottie', mimeType: 'application/json', json: JSON.parse(json) };
@@ -245,7 +250,7 @@ async function telegramFileData(botId, fileId, mimeType = 'image/jpeg') {
 }
 
 async function avatar(botId, fileId) {
-  const photo = await telegramFileData(botId, fileId, 'image/jpeg');
+  const photo = await telegramFileData(botId, fileId, 'image/jpeg', true).catch(() => null);
   return photo?.dataUrl || null;
 }
 
@@ -598,11 +603,13 @@ export function registerHandlers() {
     if (!Number.isSafeInteger(peerId) || !peerId) return null;
     const token = decryptToken(getBot(botId));
     if (peerId > 0) {
-      const fileId = await profilePhotoFileId(token, peerId, large);
-      if (fileId) return avatar(botId, fileId);
+      const image = await avatar(botId, await profilePhotoFileId(token, peerId, large));
+      if (image) return image;
     }
-    const { photo } = await telegram(token, 'getChat', { chat_id: peerId });
-    return avatar(botId, large && photo?.big_file_id || photo?.small_file_id);
+    const chat = await telegram(token, 'getChat', { chat_id: peerId }).catch(() => null);
+    const photo = chat?.photo;
+    if (!photo) return null;
+    return avatar(botId, large ? photo.big_file_id || photo.small_file_id : photo.small_file_id || photo.big_file_id);
   });
   ipcMain.handle('document:save', async (_event, botId, chatId, messageId) => {
     const { media, protected: protectedContent } = getMessage(store.store, botId, chatId, messageId);

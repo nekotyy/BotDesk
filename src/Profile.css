@@ -1,6 +1,6 @@
 .avatar {
   position: relative;
-  display: inline-grid;
+  display: grid;
   flex: 0 0 auto;
   place-items: center;
   width: var(--avatar-size);
@@ -13,7 +13,6 @@
 }
 .avatar--sm { --avatar-size: 40px; font-size: 14px; }
 .avatar--md { --avatar-size: 50px; font-size: 17px; }
-.avatar--lg { --avatar-size: 68px; font-size: 23px; }
 .avatar--xl { --avatar-size: 80px; font-size: 27px; }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .avatar__status {
@@ -87,12 +86,12 @@
   background: var(--surface-soft);
   color: var(--ink);
 }
-.roster li button {
+.roster li { gap: 6px; }
+.roster li .member-name {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 7px 8px;
-  margin-inline: -8px;
+  min-height: 54px;
+  padding: 7px 6px;
   flex: 1;
   border-radius: 6px;
   text-align: left;
@@ -100,8 +99,7 @@
   color: var(--ink);
 }
 .roster li small { font-weight: 400; }
-.chat-avatar { position: relative; flex: none; display: grid; place-items: center; cursor: zoom-in; border-radius: 50%; }
+.chat-avatar { flex: none; display: grid; place-items: center; cursor: zoom-in; border-radius: 50%; }
 .chat-avatar:hover { filter: brightness(.93); }
-.chat-avatar .spin { position: absolute; color: white; background: #0008; border-radius: 50%; }
 .profile p { margin: 8px 20px; color: var(--muted); }
 .profile__error button { color: var(--blue); padding-inline: 12px; margin-left: 8px; border-radius: 6px; }

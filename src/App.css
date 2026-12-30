@@ -127,8 +127,8 @@ svg.lucide { width: 21px; height: 21px; stroke-width: 1.85; flex: none; }
 .search-box input { flex: 1; background: transparent; padding: 0; border: 0; outline: 0; min-width: 0; color: var(--ink); }
 .search-box button { min-height: 30px; padding: 0 6px; margin-right: -6px; }
 .chat-list { flex: 1; overflow-y: auto; scrollbar-width: thin; }
-.chat-row { display: flex; gap: 12px; width: 100%; align-items: center; padding: 9px 14px; text-align: left; }
-.chat-summary { flex: 1; display: grid; min-width: 0; gap: 4px; grid-template-columns: 100%; }
+.chat-row { display: flex; align-items: center; padding-left: 14px; }
+.chat-summary { flex: 1; display: grid; min-width: 0; gap: 4px; grid-template-columns: 100%; padding: 9px 14px 9px 12px; min-height: 68px; text-align: left; align-content: center; }
 .chat-summary > span { display: flex; align-items: center; gap: 5px; }
 .chat-summary > span > :is(b, span), .account :is(b, small), .chat-title :is(b, small) {
   flex: 1;
@@ -142,14 +142,14 @@ svg.lucide { width: 21px; height: 21px; stroke-width: 1.85; flex: none; }
 .chat-summary time { font-size: 12px; }
 .chat-summary strong { padding: 1px 6px; text-align: center; min-width: 21px; border-radius: 12px; font-size: 13px; font-weight: 600; color: white; background: #1979af; }
 .chat-row:hover, .account:hover { background: var(--surface-soft); }
-.chat-row[aria-current=true] { color: white; background: var(--active); }
-.chat-row[aria-current=true] :is(time, span) { color: inherit; }
-.chat-row[aria-current=true] strong { color: var(--active); background: white; }
+.chat-row:has(.chat-summary[aria-current=true]) { color: white; background: var(--active); }
+.chat-summary[aria-current=true] :is(time, span) { color: inherit; }
+.chat-summary[aria-current=true] strong { color: var(--active); background: white; }
 .empty-list { margin: 32px 16px; color: var(--muted); text-align: center; }
 .empty-list button { display: block; color: var(--blue); margin: 12px auto; }
 .sync-error { display: flex; align-items: center; gap: 8px; padding: 12px; }
 .account { border-top: 1px solid var(--line); }
-.account > button:first-child, .chat-title {
+.account-name, .chat-title {
   display: flex;
   text-align: left;
   min-width: 0;
@@ -158,7 +158,8 @@ svg.lucide { width: 21px; height: 21px; stroke-width: 1.85; flex: none; }
   align-items: center;
   padding: 1px 6px;
 }
-.account > button > span:last-of-type, .chat-title > span:last-child { min-width: 0; flex: 1; }
+.account > .chat-avatar { margin-left: 6px; }
+.account-name > span, .chat-title > span:last-child { min-width: 0; flex: 1; }
 .account small, .chat-title small { font-size: 13px; margin-top: 1px; }
 .account .lucide-check { color: var(--blue); }
 .dialog .account { margin-inline: -12px; }

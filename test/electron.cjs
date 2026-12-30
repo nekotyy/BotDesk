@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { gzipSync } = require('node:zlib');
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, nativeImage } = require('electron');
 
 const profile = process.env.BOTDESK_TEST_PROFILE;
 if (!profile || !path.isAbsolute(profile)) {
@@ -30,6 +30,7 @@ const updates = [
 const photo = { file_id: 'photo' };
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const groupPhoto = { small_file_id: 'small', big_file_id: 'large' };
+const avatarSizes = { small: 160, large: 640, 'user-small': 80, 'user-large': 320 };
 let pinned = incoming;
 let denyDelete = true;
 let lastId = 3;
@@ -47,7 +48,11 @@ async function telegram(url, options) {
     stickerDownloads++;
     return new Response(gzipSync('{"layers":[]}'));
   }
-  if (url.startsWith(file)) return new Response(url.slice(file.length));
+  if (url === file + 'broken') return new Response('Invalid image');
+  if (url.startsWith(file)) {
+    const size = avatarSizes[url.slice(file.length)];
+    return new Response(size ? nativeImage.createFromBuffer(png).resize({ width: size, height: size }).toJPEG(90) : png);
+  }
   assert.ok(url.startsWith('https://api.telegram.org/botfixture/'));
   const method = url.split('/').at(-1);
   const ok = result => Response.json({ ok: true, result });
@@ -75,12 +80,18 @@ async function telegram(url, options) {
         throw new Error('Сбой второй страницы');
       }
       return ok(updates.filter(update => update.update_id >= p.offset));
-    case 'getChat': return ok(+p.chat_id === chat.id ? { ...chat, photo: groupPhoto, pinned_message: pinned } : peer);
+    case 'getChat': return ok(+p.chat_id === chat.id ? { ...chat, photo: groupPhoto, pinned_message: pinned }
+      : { ...peer, id: +p.chat_id, photo: groupPhoto });
     case 'getChatMemberCount': return ok(11);
     case 'getChatMember': return ok({ user: from, status: 'administrator', can_delete_messages: true });
     case 'getChatAdministrators': return ok([{ user, status: 'creator' }]);
-    case 'getUserProfilePhotos': return ok({ photos: [[{ file_id: 'user-small' }, { file_id: 'user-large' }]] });
-    case 'getFile': return ok({ file_path: p.file_id });
+    case 'getUserProfilePhotos':
+      if (p.user_id === peer.id) return ok({ photos: [[{ file_id: 'broken', width: 640, height: 640 }]] });
+      if (p.user_id === 10) return ok({ photos: [[{ file_id: 'expired', width: 640, height: 640 }]] });
+      return ok({ photos: [[{ file_id: 'user-large', width: 320, height: 320 }, { file_id: 'user-small', width: 80, height: 80 }]] });
+    case 'getFile':
+      if (p.file_id === 'expired') throw new Error('Недоступный файл ' + profile);
+      return ok({ file_path: p.file_id });
     case 'getStickerSet':
       assert.equal(p.name, 'TestPack');
       return ok({ title: 'Набор', sticker_type: 'regular', stickers: [sticker] });
@@ -158,9 +169,19 @@ async function run() {
   assert.equal(group(await call('refreshChat', '-10')).pinned, undefined);
   for (const [id, large, file] of [[-10, false, 'small'], [-10, true, 'large'], [8, false, 'user-small'], [8, true, 'user-large']]) {
     const image = await call('getPeerAvatar', id, large);
-    assert.equal(image, 'data:image/jpeg;base64,' + Buffer.from(file).toString('base64'));
+    assert.equal(nativeImage.createFromDataURL(image).getSize().width, avatarSizes[file]);
     assert.equal(await call('getAvatar', file), image);
   }
+  const cachedAvatar = path.join(profile, 'media', 'test-large.jpg');
+  const validAvatar = readFileSync(cachedAvatar);
+  writeFileSync(cachedAvatar, 'Invalid image');
+  assert.equal(await call('getAvatar', 'large'), 'data:image/jpeg;base64,' + validAvatar.toString('base64'));
+  assert.deepEqual(readFileSync(cachedAvatar), validAvatar);
+  assert.equal(await call('getAvatar', 'expired'), null);
+  for (const id of [peer.id, 10]) {
+    assert.equal(await call('getPeerAvatar', id, true), await call('getAvatar', 'large'));
+  }
+  assert.equal(existsSync(path.join(profile, 'media', 'test-broken.jpg')), false);
   const animation = await call('getMedia', 'animated', 'application/x-tgsticker');
   assert.equal(animation.kind, 'lottie');
   assert.deepEqual(animation.json, { layers: [] });
